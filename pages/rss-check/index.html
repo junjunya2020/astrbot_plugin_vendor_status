@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>状态源与主动推送测试</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="header">
+        <h1>状态源与主动推送测试</h1>
+        <p>保存设置后，可以在这里检查 RSS 连通性、预览主动推送目标，并尝试手动触发一次主动推送。</p>
+      </header>
+
+      <section class="panel">
+        <div class="toolbar">
+          <button id="testBtn" type="button">测试 RSS 源</button>
+          <button id="previewBtn" type="button">查看主动推送目标</button>
+          <button id="pushBtn" type="button">尝试主动推送</button>
+        </div>
+        <div class="meta" id="meta"></div>
+        <pre id="output">等待操作…</pre>
+      </section>
+    </main>
+    <script type="module" src="./app.js"></script>
+  </body>
+  </html>

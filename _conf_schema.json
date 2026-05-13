@@ -1,0 +1,116 @@
+{
+  "enabled_sources": {
+    "description": "启用的内置状态源",
+    "type": "string",
+    "hint": "支持 openai, cloudflare, aws, claude, gemini, github, vercel, discord, twilio, azure, digitalocean, netlify",
+    "default": "openai,cloudflare,aws,claude,gemini,github,vercel,discord,twilio,azure,digitalocean,netlify"
+  },
+  "push_openai_enabled": {
+    "description": "主动推送 OpenAI",
+    "type": "bool",
+    "default": true
+  },
+  "push_cloudflare_enabled": {
+    "description": "主动推送 Cloudflare",
+    "type": "bool",
+    "default": true
+  },
+  "push_aws_enabled": {
+    "description": "主动推送 AWS",
+    "type": "bool",
+    "default": true
+  },
+  "push_claude_enabled": {
+    "description": "主动推送 Claude",
+    "type": "bool",
+    "default": true
+  },
+  "push_gemini_enabled": {
+    "description": "主动推送 Gemini",
+    "type": "bool",
+    "default": true
+  },
+  "push_github_enabled": {
+    "description": "主动推送 GitHub",
+    "type": "bool",
+    "default": true
+  },
+  "push_vercel_enabled": {
+    "description": "主动推送 Vercel",
+    "type": "bool",
+    "default": true
+  },
+  "push_discord_enabled": {
+    "description": "主动推送 Discord",
+    "type": "bool",
+    "default": true
+  },
+  "push_twilio_enabled": {
+    "description": "主动推送 Twilio",
+    "type": "bool",
+    "default": true
+  },
+  "push_azure_enabled": {
+    "description": "主动推送 Azure",
+    "type": "bool",
+    "default": true
+  },
+  "push_digitalocean_enabled": {
+    "description": "主动推送 DigitalOcean",
+    "type": "bool",
+    "default": true
+  },
+  "push_netlify_enabled": {
+    "description": "主动推送 Netlify",
+    "type": "bool",
+    "default": true
+  },
+  "http_proxy": {
+    "description": "HTTP 代理地址",
+    "type": "string",
+    "hint": "例如 http://127.0.0.1:7890，留空表示直连",
+    "default": ""
+  },
+  "verify_ssl": {
+    "description": "是否校验证书",
+    "type": "bool",
+    "hint": "默认开启；如果你的代理环境证书链不完整，可以临时关闭",
+    "default": true
+  },
+  "test_timeout_seconds": {
+    "description": "RSS 测试超时（秒）",
+    "type": "int",
+    "hint": "用于页面里的测试按钮",
+    "default": 15
+  },
+  "push_severity_threshold": {
+    "description": "主动推送策略",
+    "type": "string",
+    "hint": "默认 auto。可选 auto, info, notice, warning, critical。auto 表示绿变绿不发，非绿新告警/恢复/降级都会发",
+    "default": "auto"
+  },
+  "whitelist_group_ids": {
+    "description": "允许主动推送的群号白名单",
+    "type": "string",
+    "hint": "支持逗号、空格或换行分隔，例如 123456, 234567",
+    "default": ""
+  },
+  "poll_interval_minutes": {
+    "description": "轮询间隔（分钟）",
+    "type": "int",
+    "hint": "默认 30 分钟",
+    "default": 30
+  },
+  "provider_id": {
+    "description": "主动推送和中文整理使用的 LLM Provider ID（可选）",
+    "type": "string",
+    "hint": "留空时优先尝试读取对应会话当前 provider",
+    "default": ""
+  },
+  "history_items": {
+    "description": "生成摘要时纳入的 RSS 条目数",
+    "type": "int",
+    "hint": "建议 2-5",
+    "default": 3
+  }
+}

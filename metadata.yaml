@@ -1,0 +1,6 @@
+name: astrbot_plugin_vendor_status
+display_name: 大厂服务可用性订阅
+desc: 订阅多家互联网厂商官方状态源，转换为中文摘要，并支持白名单群主动推送。
+version: v0.9.0
+author: Jun
+repo: https://github.com/junjunya2020/astrbot_plugin_vendor_status
