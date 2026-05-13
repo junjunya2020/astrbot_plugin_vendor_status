@@ -10,7 +10,7 @@ import httpx
 from quart import jsonify
 from astrbot.api import logger
 from astrbot.api import message_components as Comp
-from astrbot.api.event import AstrMessageEvent, filter
+from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.star import Context, Star, register
 
 
@@ -285,7 +285,7 @@ class VendorStatusPlugin(Star):
             for target in targets:
                 try:
                     report = await self._build_single_report(source_id, target["origin"])
-                    await self.context.send_message(target["origin"], [Comp.Plain(report)])
+                    await self.context.send_message(target["origin"], self._plain_message_chain(report))
                     delivered += 1
                 except Exception as exc:
                     logger.exception("主动推送 %s 状态到群 %s 失败: %s", source_id, target["group_id"], exc)
@@ -525,7 +525,7 @@ class VendorStatusPlugin(Star):
                     f"来源：{SOURCE_DEFS[source_id]['label']}\n\n"
                     f"{report}"
                 )
-                await self.context.send_message(target["origin"], [Comp.Plain(message)])
+                await self.context.send_message(target["origin"], self._plain_message_chain(message))
                 sent.append({"group_id": target["group_id"], "source_id": source_id})
                 logger.info("[%s] 已发送到群 %s。", trigger, target["group_id"])
             except Exception as exc:
@@ -864,6 +864,9 @@ class VendorStatusPlugin(Star):
             "也支持 /openai可用性 /cf可用性 /aws可用性 /claude可用性 /gemini可用性 /github可用性 /vercel可用性 /discord可用性 /twilio可用性 /azure可用性 /do可用性 /netlify可用性\n"
             f"当前启用源：{enabled}"
         )
+
+    def _plain_message_chain(self, text: str) -> MessageChain:
+        return MessageChain().message(text)
 
     @property
     def _enabled_sources(self) -> list[str]:
