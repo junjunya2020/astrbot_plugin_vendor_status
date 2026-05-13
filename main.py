@@ -194,7 +194,40 @@ class VendorStatusPlugin(Star):
         """查询 Netlify 最新可用性信息。"""
         yield event.plain_result(await self._build_report_for_request(event, "netlify"))
 
+    @filter.command("大厂服务可用性订阅_主动发送测试")
+    async def vendor_status_push_test(self, event: AstrMessageEvent):
+        """仅允许群主触发一次主动发送链路测试。"""
+        group_id = self._safe_group_id(event)
+        sender_id = self._safe_sender_id(event)
+        sender_role = self._sender_role(event)
+        logger.info(
+            "[被动发送测试] 收到命令，group_id=%s sender_id=%s role=%s",
+            group_id or "-",
+            sender_id or "-",
+            sender_role,
+        )
+
+        if not group_id:
+            logger.info("[被动发送测试] 当前不是群聊，拒绝执行。")
+            yield event.plain_result("该命令只能在群聊中使用。")
+            return
+
+        if sender_role != "owner":
+            logger.info("[被动发送测试] 非群主触发，拒绝执行。role=%s", sender_role)
+            yield event.plain_result("只有群主可以执行这条测试命令。")
+            return
+
+        await self._remember_group_origin_if_needed(event)
+        result = await self._run_manual_push(trigger="被动命令测试", source_origin=event.unified_msg_origin)
+        yield event.plain_result(result["message"])
+
     async def _build_report_for_request(self, event: AstrMessageEvent, source_id: str | None) -> str:
+        logger.info(
+            "[被动查询] group_id=%s sender_id=%s source=%s",
+            self._safe_group_id(event) or "-",
+            self._safe_sender_id(event) or "-",
+            source_id or "all",
+        )
         await self._remember_group_origin_if_needed(event)
 
         if source_id:
@@ -217,13 +250,9 @@ class VendorStatusPlugin(Star):
             await asyncio.sleep(self._poll_interval_seconds)
 
     async def _push_updates(self):
-        origins = await self._get_data(ORIGIN_KEY, {})
-        target_origins = [
-            origins[group_id]
-            for group_id in self._whitelist_group_ids
-            if origins.get(group_id)
-        ]
-        if not target_origins:
+        targets = await self._collect_push_targets(log_prefix="[定时主动推送]")
+        if not targets:
+            logger.info("[定时主动推送] 当前没有可推送目标群。")
             return
 
         for source_id in self._active_push_sources:
@@ -253,13 +282,13 @@ class VendorStatusPlugin(Star):
                 continue
 
             delivered = 0
-            for origin in target_origins:
+            for target in targets:
                 try:
-                    report = await self._build_single_report(source_id, origin)
-                    await self.context.send_message(origin, [Comp.Plain(report)])
+                    report = await self._build_single_report(source_id, target["origin"])
+                    await self.context.send_message(target["origin"], [Comp.Plain(report)])
                     delivered += 1
                 except Exception as exc:
-                    logger.exception("主动推送 %s 状态失败: %s", source_id, exc)
+                    logger.exception("主动推送 %s 状态到群 %s 失败: %s", source_id, target["group_id"], exc)
 
             if delivered > 0:
                 await self._set_data(guid_key, latest_guid)
@@ -328,16 +357,22 @@ class VendorStatusPlugin(Star):
 
     async def _remember_group_origin_if_needed(self, event: AstrMessageEvent):
         group_id = self._safe_group_id(event)
-        if not group_id or group_id not in self._whitelist_group_ids:
+        if not group_id:
+            logger.info("[origin记录] 当前不是群聊，跳过 unified_msg_origin 记录。")
+            return
+
+        if group_id not in self._whitelist_group_ids:
+            logger.info("[origin记录] 群 %s 不在白名单内，跳过 unified_msg_origin 记录。", group_id)
             return
 
         origins = await self._get_data(ORIGIN_KEY, {})
         if origins.get(group_id) == event.unified_msg_origin:
+            logger.info("[origin记录] 群 %s 的 unified_msg_origin 已存在，无需更新。", group_id)
             return
 
         origins[group_id] = event.unified_msg_origin
         await self._set_data(ORIGIN_KEY, origins)
-        logger.info("已记录白名单群 %s 的 unified_msg_origin。", group_id)
+        logger.info("[origin记录] 已记录白名单群 %s 的 unified_msg_origin。", group_id)
 
     async def _fetch_feed_items(self, source_id: str) -> list[dict[str, str]]:
         source = SOURCE_DEFS[source_id]
@@ -461,58 +496,79 @@ class VendorStatusPlugin(Star):
         )
 
     async def page_manual_push(self):
-        origins = await self._get_data(ORIGIN_KEY, {})
-        targets = [
-            {"group_id": group_id, "origin": origins[group_id]}
-            for group_id in sorted(self._whitelist_group_ids)
-            if origins.get(group_id)
-        ]
+        result = await self._run_manual_push(trigger="插件页面按钮测试")
+        return jsonify(result)
+
+    async def _run_manual_push(self, trigger: str, source_origin: str = "") -> dict[str, Any]:
+        logger.info("[%s] 开始执行主动发送测试链路。", trigger)
+        targets = await self._collect_push_targets(log_prefix=f"[{trigger}]")
         if not targets:
-            return jsonify(
-                {
-                    "ok": False,
-                    "message": "没有可主动推送的目标群。请先把群号加入白名单，并在群里至少执行过一次可用性命令。",
-                    "targets": [],
-                }
-            )
+            message = "没有可主动推送的目标群。请先确认白名单群号，并让机器人在目标群至少执行过一次可用性命令。"
+            logger.info("[%s] %s", trigger, message)
+            return {"ok": False, "message": message, "targets": [], "sent": [], "failed": []}
 
         if not self._active_push_sources:
-            return jsonify(
-                {
-                    "ok": False,
-                    "message": "当前没有开启主动推送的状态源。",
-                    "targets": targets,
-                }
-            )
+            message = "当前没有开启主动推送的状态源。"
+            logger.info("[%s] %s", trigger, message)
+            return {"ok": False, "message": message, "targets": targets, "sent": [], "failed": []}
 
         sent = []
         failed = []
         source_id = self._active_push_sources[0]
+        logger.info("[%s] 使用测试源 %s。", trigger, source_id)
         for target in targets:
             try:
-                report = await self._build_single_report(source_id, target["origin"])
+                report = await self._build_single_report(source_id, source_origin or target["origin"])
                 message = (
-                    "[手动主动推送测试]\n"
+                    "[主动发送测试]\n"
                     f"目标群：{target['group_id']}\n"
                     f"来源：{SOURCE_DEFS[source_id]['label']}\n\n"
                     f"{report}"
                 )
                 await self.context.send_message(target["origin"], [Comp.Plain(message)])
                 sent.append({"group_id": target["group_id"], "source_id": source_id})
+                logger.info("[%s] 已发送到群 %s。", trigger, target["group_id"])
             except Exception as exc:
                 failed.append({"group_id": target["group_id"], "error": str(exc)})
+                logger.exception("[%s] 发送到群 %s 失败: %s", trigger, target["group_id"], exc)
 
-        return jsonify(
-            {
-                "ok": len(sent) > 0,
-                "message": f"已尝试向 {len(targets)} 个目标群发起手动主动推送。",
-                "policy": self._push_policy,
-                "source_id": source_id,
-                "sent": sent,
-                "failed": failed,
-                "targets": targets,
-            }
-        )
+        result_message = f"主动发送测试已执行。成功 {len(sent)} 个，失败 {len(failed)} 个。"
+        logger.info("[%s] %s", trigger, result_message)
+        return {
+            "ok": len(sent) > 0,
+            "message": result_message,
+            "policy": self._push_policy,
+            "source_id": source_id,
+            "sent": sent,
+            "failed": failed,
+            "targets": targets,
+        }
+
+    async def _collect_push_targets(self, log_prefix: str) -> list[dict[str, str]]:
+        origins = await self._get_data(ORIGIN_KEY, {})
+        whitelist = sorted(self._whitelist_group_ids)
+        if not whitelist:
+            logger.info("%s 白名单为空，无法主动推送。", log_prefix)
+            return []
+
+        targets: list[dict[str, str]] = []
+        for group_id in whitelist:
+            origin = origins.get(group_id, "")
+            if not origin:
+                logger.info("%s 群 %s 在白名单中，但尚未记录 unified_msg_origin。", log_prefix, group_id)
+                continue
+            targets.append({"group_id": group_id, "origin": origin})
+
+        for source_id in self._enabled_sources:
+            enabled = bool(self.config.get(f"push_{source_id}_enabled", True))
+            logger.info(
+                "%s 源 %s 主动推送开关=%s",
+                log_prefix,
+                source_id,
+                "开启" if enabled else "关闭",
+            )
+
+        return targets
 
     def _matches_keywords(self, source: dict[str, Any], item: dict[str, str]) -> bool:
         keywords = source.get("keywords")
@@ -728,6 +784,68 @@ class VendorStatusPlugin(Star):
             return str(group_id).strip() if group_id else ""
         except Exception:
             return ""
+
+    def _safe_sender_id(self, event: AstrMessageEvent) -> str:
+        getter = getattr(event, "get_sender_id", None)
+        if callable(getter):
+            try:
+                sender_id = getter()
+                return str(sender_id).strip() if sender_id else ""
+            except Exception:
+                pass
+
+        for attr in ("sender_id", "user_id"):
+            value = getattr(event, attr, "")
+            if value:
+                return str(value).strip()
+        return ""
+
+    def _sender_role(self, event: AstrMessageEvent) -> str:
+        getter = getattr(event, "get_sender_role", None)
+        if callable(getter):
+            try:
+                role = str(getter() or "").strip().lower()
+                if role:
+                    return role
+            except Exception:
+                pass
+
+        candidates = []
+        for attr in ("message_obj", "raw_message", "message_event", "_event"):
+            value = getattr(event, attr, None)
+            if value is not None:
+                candidates.append(value)
+
+        for candidate in candidates:
+            role = self._extract_role(candidate)
+            if role:
+                return role
+        return "unknown"
+
+    def _extract_role(self, candidate: Any) -> str:
+        if isinstance(candidate, dict):
+            sender = candidate.get("sender")
+            if isinstance(sender, dict):
+                role = str(sender.get("role", "")).strip().lower()
+                if role:
+                    return role
+            role = str(candidate.get("role", "")).strip().lower()
+            if role:
+                return role
+
+        for attr in ("sender", "raw_message", "__dict__"):
+            value = getattr(candidate, attr, None)
+            if isinstance(value, dict):
+                role = self._extract_role(value)
+                if role:
+                    return role
+            elif value is not None and attr != "__dict__":
+                role = self._extract_role(value)
+                if role:
+                    return role
+
+        role = str(getattr(candidate, "role", "")).strip().lower()
+        return role
 
     async def _get_data(self, key: str, default: Any) -> Any:
         try:
